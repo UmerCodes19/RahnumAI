@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { FileText, Plus, Trash2, Download, Shuffle } from 'lucide-react';
 import { useThemeGlobal } from '@/components/common/theme/ThemeProvider';
 import Card from '@/components/common/ui/cards/Card';
@@ -11,6 +11,7 @@ export default function PaperGenerator() {
 
   const [paperConfig, setPaperConfig] = useState({
     subject: 'Mathematics',
+    courseId: null,
     difficulty: 'medium',
     duration: '60',
     totalMarks: 100,
@@ -26,9 +27,11 @@ export default function PaperGenerator() {
   });
 
   const [generatedPaper, setGeneratedPaper] = useState(null);
+  const [generatedPaperId, setGeneratedPaperId] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const subjects = ['Mathematics', 'Physics', 'Chemistry', 'Computer Science', 'English'];
+  const [courses, setCourses] = useState([]);
   const difficulties = [
     { value: 'easy', label: 'Easy' },
     { value: 'medium', label: 'Medium' },
@@ -68,31 +71,31 @@ export default function PaperGenerator() {
   const generatePaper = async () => {
     setLoading(true);
     try {
-      // Call the API to generate exam paper
-      const response = await api.ai.generateExamPaper(1, {
+      // Call the API to generate exam paper for the selected course
+      const courseId = paperConfig.courseId;
+      if (!courseId) {
+        toast.error('Select a course to generate the paper for.');
+        setLoading(false);
+        return;
+      }
+      // ensure we include subject name too
+      const subjectName = paperConfig.subject;
+      const response = await api.ai.generateExamPaper(courseId, {
+        subject: paperConfig.subject,
         difficulty: paperConfig.difficulty,
         duration_minutes: parseInt(paperConfig.duration),
-        total_marks: paperConfig.totalMarks
+        total_marks: parseInt(paperConfig.totalMarks),
+        sections: paperConfig.sections.map(s => ({ name: s.name, questions: s.questions, marks: s.marks, description: s.description })),
+        instructions: 'Answer all questions. Show your working where necessary.'
       });
 
-      const paperData = response.paper_data || { questions: [] };
-      const generatedPaper = {
-        id: Date.now(),
-        title: `${paperConfig.subject} Examination`,
-        instructions: 'Answer all questions. Show your working where necessary.',
-        sections: paperConfig.sections.map(section => ({
-          ...section,
-          questions: Array.from({ length: section.questions }, (_, i) => ({
-            id: i + 1,
-            text: `Sample question ${i + 1} for ${section.name}`,
-            marks: section.marks / section.questions,
-            type: section.name.includes('Multiple') ? 'mcq' : 'descriptive'
-          }))
-        })),
-        generatedQuestions: paperData.questions || []
-      };
-      
-      setGeneratedPaper(generatedPaper);
+      // Response should contain { id, paper_data }
+      const paperId = response && (response.id || response.pk || (response.data && response.data.id));
+      const paperData = response && (response.paper_data || (response.data && response.data.paper_data)) || null;
+      const result = paperData ? paperData : generateFallbackPaper(subjectName, paperConfig);
+
+      setGeneratedPaper(result);
+      setGeneratedPaperId(paperId || null);
       toast.success('Exam paper generated successfully!');
       setLoading(false);
     } catch (error) {
@@ -100,6 +103,141 @@ export default function PaperGenerator() {
       toast.error('Failed to generate exam paper');
       setLoading(false);
     }
+  };
+
+  // Fetch teacher's courses to populate subject dropdown
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await api.courses.getCourses({ taught: true });
+        // API returns { courses: [...] } or a list depending on implementation
+        const list = res && res.courses ? res.courses : (Array.isArray(res) ? res : []);
+        if (!mounted) return;
+        setCourses(list);
+        if (list && list.length && !paperConfig.courseId) {
+          setPaperConfig(prev => ({ ...prev, courseId: list[0].id, subject: list[0].name || list[0].title }));
+        }
+      } catch (e) {
+        console.warn('Failed to load teacher courses', e);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  const generateFallbackPaper = (subject, cfg) => {
+    // Create subject-aware questions using simple heuristics
+    const makeQuestion = (i, sectionName, subj, diff, marks) => {
+      // Basic subject topic hints
+      const topics = {
+        mathematics: ['algebra', 'calculus', 'geometry', 'probability', 'statistics'],
+        physics: ['kinematics', 'thermodynamics', 'optics', 'electromagnetism'],
+        chemistry: ['stoichiometry', 'organic chemistry', 'thermodynamics', 'equilibrium'],
+        'computer science': ['algorithms', 'data structures', 'databases', 'operating systems'],
+        english: ['comprehension', 'essay writing', 'grammar', 'literature']
+      };
+      const s = (subj || '').toLowerCase();
+      const pool = topics[s] || [subj || 'General Knowledge'];
+      const topic = pool[i % pool.length];
+      // Decide type by section name or marks
+      const type = (sectionName && /multiple|mcq/i.test(sectionName)) ? 'mcq' : (marks <= 2 ? 'short' : 'long');
+      if (type === 'mcq') {
+        const options = ['A', 'B', 'C', 'D'].map((opt, idx) => `${opt}. Option about ${topic} (${idx+1})`);
+        return { text: `Which statement about ${topic} is correct?`, marks, type, options };
+      }
+      if (type === 'short') return { text: `Explain briefly the concept of ${topic} in ${subj}.`, marks, type };
+      return { text: `Discuss in detail the role of ${topic} within ${subj}, providing examples and applications.`, marks, type };
+    };
+
+    return {
+      title: `${subject} Examination`,
+      instructions: cfg.instructions || 'Answer all questions. Show your working where necessary.',
+      subject: subject,
+      difficulty: cfg.difficulty,
+      duration_minutes: parseInt(cfg.duration),
+      total_marks: parseInt(cfg.totalMarks) || 0,
+      sections: cfg.sections.map((section, si) => {
+        const qcount = Math.max(1, section.questions || 1);
+        const per = qcount ? Math.max(1, Math.round((section.marks || 0) / qcount)) : 1;
+        return {
+          name: section.name,
+          description: section.description,
+          questions: Array.from({ length: qcount }, (_, i) => makeQuestion(i, section.name, subject, cfg.difficulty, per))
+        };
+      })
+    };
+  };
+
+  const savePaper = async () => {
+    try {
+      if (generatedPaperId) {
+        const res = await api.ai.updateExamPaper(generatedPaperId, { paper_data: generatedPaper });
+        toast.success('Paper saved');
+      } else {
+        // Create new paper by calling generateExamPaper with existing paper data
+        const courseId = paperConfig.courseId || null;
+        if (!courseId) return toast.error('Select a course before saving');
+        const resp = await api.ai.generateExamPaper(courseId, { paper_data: generatedPaper });
+        const newId = resp && (resp.id || resp.pk || (resp.data && resp.data.id));
+        setGeneratedPaperId(newId || null);
+        toast.success('Paper created and saved');
+      }
+    } catch (e) {
+      console.error('Failed to save paper', e);
+      // show server provided message when available
+      const msg = (e && e.message) || (e && e.data && e.data.detail) || 'Failed to save paper';
+      toast.error(msg);
+    }
+  };
+
+  const downloadWord = async () => {
+    if (!generatedPaperId) return toast.error('No paper available to download');
+    try {
+      const res = await api.ai.downloadExamPaper(generatedPaperId);
+      // Handle mock response which returns { filename, content }
+      if (res && res.content) {
+        const blob = new Blob([res.content], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename || `exam_paper_${generatedPaperId}.docx`;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+      // Real response returns blob
+      if (res && res.blob) {
+        const blob = res.blob;
+        let filename = `exam_paper_${generatedPaperId}.docx`;
+        if (res.filename) {
+          // try to parse Content-Disposition header value
+          const m = /filename\s*=\s*"?([^";]+)"?/.exec(res.filename);
+          if (m && m[1]) filename = m[1];
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename || `exam_paper_${generatedPaperId}.docx`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (e) {
+      console.error('Download failed', e);
+      const msg = (e && e.message) || (e && e.data && e.data.detail) || 'Failed to download paper';
+      toast.error(msg);
+    }
+  };
+
+  const updateGeneratedField = (path, value) => {
+    // simple nested update using path array
+    setGeneratedPaper(prev => {
+      if (!prev) return prev;
+      const copy = JSON.parse(JSON.stringify(prev));
+      let cur = copy;
+      for (let i = 0; i < path.length - 1; i++) cur = cur[path[i]];
+      cur[path[path.length - 1]] = value;
+      return copy;
+    });
   };
 
   return (
@@ -128,16 +266,23 @@ export default function PaperGenerator() {
             </label>
             <select
               value={paperConfig.subject}
-              onChange={(e) => setPaperConfig(prev => ({ ...prev, subject: e.target.value }))}
+              onChange={(e) => {
+                const val = e.target.value;
+                const matched = courses.find(c => (c.name || c.title) === val);
+                setPaperConfig(prev => ({ ...prev, subject: val, courseId: matched ? matched.id : prev.courseId }));
+              }}
               className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 ${
                 darkMode ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300 text-slate-900'
               }`}
             >
-              {subjects.map(subject => (
-                <option key={subject} value={subject}>{subject}</option>
+              {(courses && courses.length ? courses.map(c => ({ id: c.id, label: c.name || c.title })) : subjects.map(s => ({ id: s, label: s }))).map(subject => (
+                <option key={subject.id} value={subject.label}>{subject.label}</option>
               ))}
             </select>
           </div>
+          {(!courses || courses.length === 0) && (
+            <p className={`mt-2 text-sm ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>You have no assigned courses; using generic subjects instead.</p>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className={`block text-sm font-medium mb-2 ${darkMode ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -281,10 +426,15 @@ export default function PaperGenerator() {
             Paper Preview
           </h2>
           {generatedPaper && (
-            <button className="flex items-center space-x-2 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors">
-              <Download className="w-4 h-4" />
-              <span>Download PDF</span>
-            </button>
+              <div className="flex items-center space-x-2">
+                <button onClick={savePaper} className="flex items-center space-x-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors">
+                  <span>Save</span>
+                </button>
+                <button onClick={downloadWord} className="flex items-center space-x-2 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors">
+                  <Download className="w-4 h-4" />
+                  <span>Download Word</span>
+                </button>
+              </div>
           )}
         </div>
         {generatedPaper ? (
@@ -311,18 +461,19 @@ export default function PaperGenerator() {
               <div key={sectionIndex} className={`border rounded-lg p-4 ${
                 darkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'
               }`}>
-                <h5 className={`font-medium mb-3 ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-                  {section.name} ({section.marks} marks)
-                </h5>
-                <p className={`text-sm mb-3 ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                  {section.description}
-                </p>
+                <div className="flex items-center justify-between mb-3">
+                  <h5 className={`font-medium ${darkMode ? 'text-white' : 'text-slate-900'}`}>{section.name}</h5>
+                  <input type="number" value={section.marks || 0} onChange={(e) => updateGeneratedField(['sections', sectionIndex, 'marks'], Number(e.target.value))} className="w-24 px-2 py-1 border rounded text-sm" />
+                </div>
+                <textarea value={section.description || ''} onChange={(e) => updateGeneratedField(['sections', sectionIndex, 'description'], e.target.value)} className={`w-full px-2 py-1 border rounded text-sm mb-3 ${darkMode ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300 text-slate-900'}`} />
                 <div className="space-y-3">
                   {section.questions.map((question, qIndex) => (
                     <div key={qIndex} className="text-sm">
-                      <p className={`font-medium mb-1 ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-                        Q{qIndex + 1}. {question.text} ({question.marks} marks)
-                      </p>
+                      <div className="flex items-center justify-between mb-1">
+                        <div className={`font-medium ${darkMode ? 'text-white' : 'text-slate-900'}`}>Q{qIndex + 1}.</div>
+                        <input type="number" value={question.marks || 0} onChange={(e) => updateGeneratedField(['sections', sectionIndex, 'questions', qIndex, 'marks'], Number(e.target.value))} className="w-20 px-2 py-1 border rounded text-sm" />
+                      </div>
+                      <textarea value={question.text || ''} onChange={(e) => updateGeneratedField(['sections', sectionIndex, 'questions', qIndex, 'text'], e.target.value)} className={`w-full px-2 py-1 border rounded text-sm mb-2 ${darkMode ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300 text-slate-900'}`} />
                     </div>
                   ))}
                 </div>

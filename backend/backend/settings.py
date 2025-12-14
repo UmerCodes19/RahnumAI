@@ -11,9 +11,18 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+import os
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load environment variables from .env if present (do NOT commit your .env file)
+load_dotenv(BASE_DIR / '.env')  # backend/.env (preferred)
+# Also support a `.env` living next to this file (backend/backend/.env) since some setups put it here
+load_dotenv(Path(__file__).resolve().parent / '.env')
+# And finally support a `.env` at the repository root (one level above backend/) for convenience
+load_dotenv(BASE_DIR.parent / '.env')
 
 
 # Quick-start development settings - unsuitable for production
@@ -21,6 +30,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = 'django-insecure-yp+ufjuter_xd%q*#_aq_5=(xt8e#c53rd@=!xe!)#n51$rqb3'
+
+# Optional integration keys
+GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY')
+GOOGLE_GENAI_MODEL = os.environ.get('GOOGLE_GENAI_MODEL', 'gemini-1.5-pro')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -40,6 +53,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'corsheaders',
+    'channels',
     'main',
 ]
 
@@ -72,6 +86,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'backend.wsgi.application'
+ASGI_APPLICATION = 'backend.asgi.application'
 
 
 # Database
@@ -142,4 +157,10 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+}
+
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels.layers.InMemoryChannelLayer',
+    }
 }

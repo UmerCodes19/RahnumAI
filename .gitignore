@@ -10,5 +10,19 @@ frontend/dist/
 
 # Python environment
 venv/
+.venv/
 __pycache__/
 *.pyc
+
+# ML training artifacts
+train_ML_Model/.venv/
+train_ML_Model/__pycache__/
+
+# Local environment variables
+.env
+
+# Misc build/cache folders
+.pytest_cache/
+.mypy_cache/
+node_modules/
+dist/

@@ -2,7 +2,8 @@ from rest_framework import serializers
 from django.contrib.auth.models import User
 from .models import (
     UserProfile, Course, Assignment, Submission, AIInteraction,
-    LearningPath, GradePrediction, WellBeing, ExamPaper
+    LearningPath, GradePrediction, WellBeing, ExamPaper,
+    ChatRoom, ChatMessage
 )
 from .models import CourseMaterial, AttendanceSession, AttendanceRecord
 from .models import StudentPerformance
@@ -17,7 +18,15 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UserProfile
-        fields = ('user', 'role', 'profile_pic')
+        fields = (
+            'user',
+            'role',
+            'profile_pic',
+            'phone',
+            'department',
+            'enrollment_id',
+            'bio',
+        )
 
 class CourseSerializer(serializers.ModelSerializer):
     enrolled = serializers.SerializerMethodField()
@@ -61,6 +70,18 @@ class SubmissionSerializer(serializers.ModelSerializer):
     student = UserSerializer(read_only=True)
     # Make 'content' writable so file uploads are accepted during submission
     content = serializers.FileField(required=False, allow_null=True)
+    
+    def validate_grade(self, value):
+        # Ensure grade is within allowed range 0 - 10
+        if value is None:
+            return value
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError('Grade must be a number')
+        if v < 0 or v > 10:
+            raise serializers.ValidationError('Grade must be between 0 and 10')
+        return v
     class Meta:
         model = Submission
         fields = ('id', 'assignment', 'student', 'submitted_at', 'content', 'grade')
@@ -125,3 +146,49 @@ class StudentPerformanceSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentPerformance
         fields = ('id', 'course', 'student', 'score', 'traits', 'remark', 'updated_by', 'created_at', 'updated_at')
+
+
+class ChatMessageSerializer(serializers.ModelSerializer):
+    sender = UserSerializer(read_only=True)
+
+    class Meta:
+        model = ChatMessage
+        fields = ('id', 'room', 'sender', 'content', 'created_at')
+
+
+class ChatRoomSerializer(serializers.ModelSerializer):
+    participants = UserSerializer(many=True, read_only=True)
+    participant_count = serializers.SerializerMethodField()
+    last_message = serializers.SerializerMethodField()
+    course_id = serializers.SerializerMethodField()
+    course_title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ChatRoom
+        fields = (
+            'id',
+            'name',
+            'room_type',
+            'participants',
+            'participant_count',
+            'last_message',
+            'created_at',
+            'is_global',
+            'course_id',
+            'course_title',
+        )
+
+    def get_participant_count(self, obj):
+        return obj.participants.count()
+
+    def get_last_message(self, obj):
+        msg = obj.messages.order_by('-created_at').first()
+        if not msg:
+            return None
+        return ChatMessageSerializer(msg).data
+
+    def get_course_id(self, obj):
+        return obj.course_id
+
+    def get_course_title(self, obj):
+        return obj.course.title if obj.course else None

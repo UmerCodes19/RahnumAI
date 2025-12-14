@@ -107,6 +107,19 @@ class MockApiService {
     localStorage.setItem('mockSubmissions', JSON.stringify(this.submissions));
   }
 
+  // Persistent exam papers
+  loadExamPapers() {
+    const stored = localStorage.getItem('mockExamPapers');
+    if (stored) return JSON.parse(stored);
+    const papers = {};
+    localStorage.setItem('mockExamPapers', JSON.stringify(papers));
+    return papers;
+  }
+
+  saveExamPapers() {
+    localStorage.setItem('mockExamPapers', JSON.stringify(this.examPapers || {}));
+  }
+
   // Simulate API delay
   simulateDelay() {
     return new Promise(resolve => setTimeout(resolve, this.delay));
@@ -507,23 +520,54 @@ class MockApiService {
     };
   }
 
-  async generateExamPaper(courseId) {
+  async generateExamPaper(courseId, payload = {}) {
     await this.simulateDelay();
-    return {
-      id: Date.now(),
+    if (!this.examPapers) this.examPapers = this.loadExamPapers();
+    const id = Date.now();
+    const data = payload.paper_data || {
+      title: payload.subject ? `${payload.subject} Mock Paper ${id}` : `Mock Paper ${id}`,
+      instructions: payload.instructions || 'Answer all questions. Provide clear steps.',
+      subject: payload.subject || 'Mock Subject',
+      difficulty: payload.difficulty || 'medium',
+      duration_minutes: payload.duration_minutes || 60,
+      total_marks: payload.total_marks || 50,
+      sections: payload.sections && payload.sections.length ? payload.sections.map(s => ({ name: s.name || 'Section', description: s.description || '', questions: Array.from({ length: s.questions || 1 }, (_, i) => ({ text: `Sample ${s.name || 'Q'} ${i+1}`, marks: Math.max(1, Math.round((s.marks || 0) / Math.max(s.questions || 1,1))), type: s.name && /multiple|mcq/i.test(s.name) ? 'mcq' : 'descriptive', options: s.name && /multiple|mcq/i.test(s.name) ? ['A','B','C','D'] : undefined })) })) : [ { name: 'General', description: '', questions: [ { text: 'Sample Question 1', marks: 10, type: 'descriptive' } ] } ]
+    };
+    const paper = {
+      id,
       course_id: courseId,
-      paper_data: {
-        questions: [
-          { number: 1, type: 'multiple-choice', content: 'Sample question 1?', options: ['A', 'B', 'C', 'D'], points: 5 },
-          { number: 2, type: 'short-answer', content: 'Sample question 2?', points: 10 },
-          { number: 3, type: 'essay', content: 'Sample question 3?', points: 15 },
-          { number: 4, type: 'problem-solving', content: 'Sample question 4?', points: 20 }
-        ],
-        total_points: 50,
-        duration_minutes: 120
-      },
+      paper_data: data,
       created_at: new Date().toISOString()
     };
+    this.examPapers[id] = paper;
+    this.saveExamPapers();
+    return paper;
+  }
+
+  async getExamPaper(paperId) {
+    await this.simulateDelay();
+    if (!this.examPapers) this.examPapers = this.loadExamPapers();
+    return this.examPapers[String(paperId)] || null;
+  }
+
+  async updateExamPaper(paperId, paperData) {
+    await this.simulateDelay();
+    if (!this.examPapers) this.examPapers = this.loadExamPapers();
+    const p = this.examPapers[String(paperId)];
+    if (!p) throw new Error('Paper not found');
+    p.paper_data = paperData;
+    this.examPapers[String(paperId)] = p;
+    this.saveExamPapers();
+    return p;
+  }
+
+  async downloadExamPaper(paperId) {
+    await this.simulateDelay();
+    if (!this.examPapers) this.examPapers = this.loadExamPapers();
+    const p = this.examPapers[String(paperId)];
+    if (!p) throw new Error('Paper not found');
+    const text = `Exam Paper - ${p.paper_data.title}\n\nInstructions:\n${p.paper_data.instructions}\n\n` + p.paper_data.sections.map((s, si) => `Section: ${s.name} (${s.description})\n` + s.questions.map((q, qi) => `${qi+1}. ${q.text} (${q.marks})\n`).join('')).join('\n');
+    return { filename: `exam_paper_${paperId}.docx`, content: text };
   }
 
   async submitAssignment(formData) {

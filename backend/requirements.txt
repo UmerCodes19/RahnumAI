@@ -10,3 +10,10 @@ joblib
 transformers
 torch
 sentencepiece
+python-docx
+PyPDF2
+python-dotenv
+datasets
+pandas
+channels
+daphne

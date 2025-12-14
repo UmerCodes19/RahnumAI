@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import User
 
 class UserProfile(models.Model):
@@ -9,6 +10,10 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     role = models.CharField(max_length=10, choices=USER_ROLES)
     profile_pic = models.ImageField(upload_to='profile_pics/', null=True, blank=True)
+    phone = models.CharField(max_length=32, null=True, blank=True)
+    department = models.CharField(max_length=255, null=True, blank=True)
+    enrollment_id = models.CharField(max_length=64, null=True, blank=True)
+    bio = models.TextField(null=True, blank=True)
 
     def __str__(self):
         return self.user.username
@@ -45,6 +50,7 @@ class Assignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
 
     def __str__(self):
+        
         return self.title
 
 class Submission(models.Model):
@@ -156,3 +162,55 @@ class StudentPerformance(models.Model):
 
     def __str__(self):
         return f'Performance {self.student.username} in {self.course.title}: {self.score}'
+
+
+class ChatRoom(models.Model):
+    ROOM_TYPES = (
+        ('group', 'Group'),
+        ('direct', 'Direct'),
+        ('class', 'Class'),
+    )
+    name = models.CharField(max_length=255)
+    room_type = models.CharField(max_length=20, choices=ROOM_TYPES, default='group')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='chat_rooms_created')
+    participants = models.ManyToManyField(User, through='ChatMembership', related_name='chat_rooms')
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_global = models.BooleanField(default=False)
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, null=True, blank=True, related_name='chat_rooms')
+
+    def __str__(self):
+        return f'ChatRoom {self.name}'
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['is_global'],
+                condition=Q(is_global=True),
+                name='single_global_chat_room_constraint'
+            )
+        ]
+
+
+class ChatMembership(models.Model):
+    room = models.ForeignKey(ChatRoom, on_delete=models.CASCADE, related_name='memberships')
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('room', 'user')
+
+    def __str__(self):
+        return f'{self.user.username} -> {self.room.name}'
+
+
+class ChatMessage(models.Model):
+    room = models.ForeignKey(ChatRoom, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='chat_messages')
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('created_at',)
+
+    def __str__(self):
+        return f'Message by {self.sender.username} in {self.room.name}'

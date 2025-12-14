@@ -54,6 +54,11 @@ export const ApiProvider = ({ children }) => {
     [callAPI]
   );
 
+  const updateProfile = useCallback(
+    (payload) => callAPI(api.users.updateProfile, payload),
+    [callAPI]
+  );
+
   // Courses
   const getCourses = useCallback(
     (filters = {}) => callAPI(api.courses.getCourses, filters),
@@ -85,7 +90,28 @@ export const ApiProvider = ({ children }) => {
 
   // AI – Chat
   const chatWithAI = useCallback(
-    (message, context = {}) => callAPI(api.ai.chat, message, context),
+    (payload) => callAPI(api.ai.chatWithAI, payload),
+    [callAPI]
+  );
+
+  // Chat / Social
+  const getChatRooms = useCallback(
+    () => callAPI(api.chat.getRooms),
+    [callAPI]
+  );
+
+  const getChatMessages = useCallback(
+    (roomId, params = {}) => callAPI(api.chat.getMessages, roomId, params),
+    [callAPI]
+  );
+
+  const sendChatMessage = useCallback(
+    (roomId, payload) => callAPI(api.chat.sendMessage, roomId, payload),
+    [callAPI]
+  );
+
+  const createChatRoom = useCallback(
+    (payload) => callAPI(api.chat.createRoom, payload),
     [callAPI]
   );
 
@@ -128,6 +154,11 @@ export const ApiProvider = ({ children }) => {
     [callAPI]
   );
 
+  const assessWellBeing = useCallback(
+    (payload) => callAPI(api.ai.assessWellBeing, payload),
+    [callAPI]
+  );
+
   // AI – Exam Paper Generator
   const generateExamPaper = useCallback(
     (config) =>
@@ -152,6 +183,7 @@ export const ApiProvider = ({ children }) => {
     login,
     signUp,
     getProfile,
+    updateProfile,
 
     getCourses,
     createCourse,
@@ -166,7 +198,13 @@ export const ApiProvider = ({ children }) => {
     generateLearningPath,
     predictGrades,
     analyzeWellBeing,
+    assessWellBeing,
     generateExamPaper,
+
+    getChatRooms,
+    getChatMessages,
+    sendChatMessage,
+    createChatRoom,
 
     api, // raw access
   };

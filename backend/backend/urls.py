@@ -18,9 +18,12 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from main import views as main_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/ai/stress-assessment/', main_views.stressAssessment, name='stress-assessment'),
+    path('api/assignments/<int:assignment_id>/plagiarism/', main_views.assignmentPlagiarismReport, name='assignment-plagiarism-direct'),
     path('api/', include('main.urls')),
 ]
 

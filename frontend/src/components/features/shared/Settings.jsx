@@ -1,24 +1,35 @@
-import React, { useState, useRef } from 'react';
-import { User, Bell, Shield, Globe, Download, Trash2, Camera, Save } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { User, Bell, Shield, Globe, Camera, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useThemeGlobal } from '@/components/common/theme/ThemeProvider';
 import Card from '@/components/common/ui/cards/Card';
+import { useApi } from '@/contexts/ApiContext';
+import { toast } from 'react-toastify';
 
 const Settings = () => {
   const [activeTab, setActiveTab] = useState('profile');
   const { theme, roleColor } = useThemeGlobal();
   const darkMode = theme === 'dark';
   const fileInputRef = useRef(null);
+  const { getProfile, updateProfile } = useApi();
 
   const [profile, setProfile] = useState({
-    name: 'John Doe',
-    email: 'john.doe@example.com',
-    phone: '+1 (555) 123-4567',
-    bio: 'Passionate student focused on learning and growth.',
-    department: 'Computer Science',
-    enrollmentId: '2023001',
-    profilePhoto: null
+    name: '',
+    email: '',
+    phone: '',
+    bio: '',
+    department: '',
+    enrollmentId: '',
+    profilePhoto: null,
   });
+  const [initialProfile, setInitialProfile] = useState(null);
+  const [profilePicFile, setProfilePicFile] = useState(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const mediaBaseUrl = useMemo(() => {
+    const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+    return base.replace(/\/api\/?$/, '');
+  }, []);
 
   const [notifications, setNotifications] = useState({
     email: true,
@@ -35,6 +46,49 @@ const Settings = () => {
     { id: 'preferences', label: 'Preferences', icon: Globe }
   ];
 
+  const buildPhotoUrl = (path) => {
+    if (!path) return null;
+    if (/^https?:\/\//i.test(path)) return path;
+    return `${mediaBaseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  };
+
+  const mapProfileResponse = useCallback((data) => {
+    const userInfo = data?.user || {};
+    const nameParts = [userInfo.first_name, userInfo.last_name].filter(Boolean);
+    const fullName = nameParts.length ? nameParts.join(' ') : (userInfo.username || '');
+    return {
+      name: fullName,
+      email: userInfo.email || '',
+      phone: data?.phone || '',
+      bio: data?.bio || '',
+      department: data?.department || '',
+      enrollmentId: data?.enrollment_id || '',
+      profilePhoto: buildPhotoUrl(data?.profile_pic),
+    };
+  }, [mediaBaseUrl]);
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      setLoadingProfile(true);
+      try {
+        const data = await getProfile();
+        const mapped = mapProfileResponse(data);
+        setProfile(mapped);
+        setInitialProfile(mapped);
+        setProfilePicFile(null);
+      } catch (error) {
+        toast.error('Unable to load profile');
+      } finally {
+        setLoadingProfile(false);
+      }
+    };
+    loadProfile();
+  }, [getProfile, mapProfileResponse]);
+
+  const updateProfileField = (field, value) => {
+    setProfile((prev) => ({ ...prev, [field]: value }));
+  };
+
   const handleProfilePhotoChange = (event) => {
     const file = event.target.files[0];
     if (file) {
@@ -43,12 +97,69 @@ const Settings = () => {
         setProfile(prev => ({ ...prev, profilePhoto: e.target.result }));
       };
       reader.readAsDataURL(file);
+      setProfilePicFile(file);
     }
   };
 
-  const handleSaveProfile = () => {
-    console.log('Saving profile:', profile);
-    alert('Profile updated successfully!');
+  const handleCancel = () => {
+    if (initialProfile) {
+      setProfile({ ...initialProfile });
+      setProfilePicFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    if (loadingProfile) return;
+    setSavingProfile(true);
+    try {
+      const trimmedName = (profile.name || '').trim();
+      let firstName = trimmedName;
+      let lastName = '';
+      if (trimmedName.includes(' ')) {
+        const parts = trimmedName.split(' ');
+        firstName = parts.shift();
+        lastName = parts.join(' ');
+      }
+      if (!firstName) {
+        firstName = profile.email?.split('@')[0] || 'User';
+      }
+      const payload = {
+        first_name: firstName,
+        last_name: lastName,
+        email: profile.email,
+        phone: profile.phone,
+        department: profile.department,
+        enrollment_id: profile.enrollmentId,
+        bio: profile.bio,
+      };
+      let requestPayload = payload;
+      if (profilePicFile) {
+        const formData = new FormData();
+        Object.entries(payload).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            formData.append(key, value);
+          }
+        });
+        formData.append('profile_pic', profilePicFile);
+        requestPayload = formData;
+      }
+      const updated = await updateProfile(requestPayload);
+      const mapped = mapProfileResponse(updated);
+      setProfile(mapped);
+      setInitialProfile(mapped);
+      setProfilePicFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      toast.success('Profile updated');
+    } catch (error) {
+      toast.error(error?.message || 'Failed to update profile');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const tabVariants = {
@@ -69,6 +180,9 @@ const Settings = () => {
       : 'bg-slate-200 text-slate-900 hover:bg-slate-300'
   }`;
 
+  const isProfileDisabled = loadingProfile || savingProfile;
+  const profileInitial = (profile.name || 'U').charAt(0).toUpperCase();
+
   return (
     <div className="max-w-6xl mx-auto space-y-4 sm:space-y-8 p-4 sm:p-6">
       {/* Header */}
@@ -81,6 +195,11 @@ const Settings = () => {
         <p className={`text-sm sm:text-base ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
           Manage your account settings and preferences
         </p>
+        {loadingProfile && (
+          <p className={`text-xs mt-1 ${darkMode ? 'text-slate-500' : 'text-slate-500'} animate-pulse`}>
+            Loading your profile...
+          </p>
+        )}
       </div>
 
       {/* Tab Navigation */}
@@ -141,7 +260,7 @@ const Settings = () => {
                         className="w-full h-full rounded-full object-cover"
                       />
                     ) : (
-                      profile.name.charAt(0)
+                      profileInitial
                     )}
                   </div>
                   <button
@@ -151,6 +270,7 @@ const Settings = () => {
                       backgroundColor: roleColor,
                       borderColor: darkMode ? '#1e293b' : '#ffffff'
                     }}
+                    disabled={savingProfile}
                   >
                     <Camera className="w-3 h-3 sm:w-4 sm:h-4 text-white" />
                   </button>
@@ -185,8 +305,9 @@ const Settings = () => {
                   <input
                     type="text"
                     value={profile.name}
-                    onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                    onChange={(e) => updateProfileField('name', e.target.value)}
                     className={inputClasses}
+                    disabled={isProfileDisabled}
                   />
                 </div>
                 <div className="sm:col-span-2 sm:grid-cols-2">
@@ -198,8 +319,9 @@ const Settings = () => {
                   <input
                     type="email"
                     value={profile.email}
-                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                    onChange={(e) => updateProfileField('email', e.target.value)}
                     className={inputClasses}
+                    disabled={isProfileDisabled}
                   />
                 </div>
                 <div className="sm:col-span-2 sm:grid-cols-2">
@@ -211,8 +333,9 @@ const Settings = () => {
                   <input
                     type="tel"
                     value={profile.phone}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+                    onChange={(e) => updateProfileField('phone', e.target.value)}
                     className={inputClasses}
+                    disabled={isProfileDisabled}
                   />
                 </div>
                 <div className="sm:col-span-2 sm:grid-cols-2">
@@ -224,8 +347,23 @@ const Settings = () => {
                   <input
                     type="text"
                     value={profile.department}
-                    onChange={(e) => setProfile({ ...profile, department: e.target.value })}
+                    onChange={(e) => updateProfileField('department', e.target.value)}
                     className={inputClasses}
+                    disabled={isProfileDisabled}
+                  />
+                </div>
+                <div className="sm:col-span-2 sm:grid-cols-2">
+                  <label className={`block text-sm font-medium mb-2 ${
+                    darkMode ? 'text-slate-300' : 'text-slate-700'
+                  }`}>
+                    Enrollment ID
+                  </label>
+                  <input
+                    type="text"
+                    value={profile.enrollmentId}
+                    onChange={(e) => updateProfileField('enrollmentId', e.target.value)}
+                    className={inputClasses}
+                    disabled={isProfileDisabled}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -236,25 +374,31 @@ const Settings = () => {
                   </label>
                   <textarea
                     value={profile.bio}
-                    onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
+                    onChange={(e) => updateProfileField('bio', e.target.value)}
                     rows={3}
                     className={inputClasses}
+                    disabled={isProfileDisabled}
                   />
                 </div>
               </div>
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row justify-end gap-3 sm:space-x-4 pt-4 sm:pt-6 border-t border-slate-200 dark:border-slate-700">
-                <button className={buttonClasses}>
+                <button
+                  className={`${buttonClasses} ${isProfileDisabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  onClick={handleCancel}
+                  disabled={isProfileDisabled}
+                >
                   <span>Cancel</span>
                 </button>
                 <button
                   onClick={handleSaveProfile}
                   className="touch-button px-4 sm:px-6 py-2 rounded-lg font-medium text-white flex items-center justify-center sm:justify-start space-x-2 transition-all duration-300 hover:scale-105"
-                  style={{ backgroundColor: roleColor }}
+                  style={{ backgroundColor: roleColor, opacity: isProfileDisabled ? 0.6 : 1 }}
+                  disabled={isProfileDisabled}
                 >
                   <Save className="w-4 h-4" />
-                  <span>Save Changes</span>
+                  <span>{savingProfile ? 'Saving...' : 'Save Changes'}</span>
                 </button>
               </div>
             </motion.div>

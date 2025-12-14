@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen, Users, BarChart3, FileText, Settings, LogOut, Menu,
   LayoutDashboard, Bell, HelpCircle, Trello, Clock, Award, Brain,
-  Calendar, Upload, UserCheck, Shield, GraduationCap, MessageCircle, TrendingUp,UserCog,UserPlus, User, Sparkles
+  Calendar, Upload, UserCheck, Shield, GraduationCap, MessageCircle, TrendingUp,UserCog,UserPlus, User, Sparkles, HeartPulse
 } from 'lucide-react';
 import AIAssistant from '@/components/features/dashboard/common/AIAssistant';
 import ThemeToggle from '@/components/common/theme/ThemeToggle';
@@ -41,7 +41,7 @@ export default function Dashboard({ onLogout }) {
       { icon: BookOpen, label: 'My Courses', path: '/dashboard/courses' },
       { icon: TrendingUp, label: 'Leaderboard', path: '/dashboard/leaderboard' },
       { icon: FileText, label: 'Assignments', path: '/dashboard/assignments' },
-      { icon: HelpCircle, label: 'Quizzes', path: '/dashboard/quizzes' },
+      { icon: HeartPulse, label: 'Mental Well-Being', path: '/dashboard/quizzes' },
       { icon: Bell, label: 'Announcements', path: '/dashboard/announcements' },
       { icon: Trello, label: 'TaskBoard', path: '/dashboard/taskboard' },
       { icon: Brain, label: 'AI Assistant', path: '/dashboard/assistant' },

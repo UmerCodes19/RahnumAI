@@ -349,6 +349,15 @@ const createRealAPI = () => {
       getProfile: async () => {
         return apiClient.get('/profile/');
       },
+      updateProfile: async (payload) => {
+        if (payload instanceof FormData) {
+          return apiClient.request('/profile/', {
+            method: 'PUT',
+            body: payload,
+          });
+        }
+        return apiClient.put('/profile/', payload);
+      },
       logout: async () => {
         removeAuthToken();
         localStorage.removeItem('refreshToken');
@@ -408,6 +417,9 @@ const createRealAPI = () => {
       getSubmissions: async (assignmentId) => {
         return apiClient.get(`/assignments/${assignmentId}/submissions/`);
       },
+      getPlagiarismReport: async (assignmentId) => {
+        return apiClient.get(`/assignments/${assignmentId}/plagiarism/`);
+      },
       updateSubmission: async (submissionId, payload) => {
         // PATCH endpoint to update submission (e.g., grade)
         return apiClient.put(`/assignments/submissions/${submissionId}/`, payload);
@@ -434,8 +446,31 @@ const createRealAPI = () => {
         const qs = new URLSearchParams({ text }).toString();
         return apiClient.get(`/ai/analyze-well-being/?${qs}`);
       },
+      assessWellBeing: async (payload) => apiClient.post('/ai/stress-assessment/', payload),
       generateExamPaper: async (courseId, payload) => apiClient.post(`/ai/generate-exam-paper/${courseId}/`, payload),
+      getExamPaper: async (paperId) => apiClient.get(`/ai/exam-paper/${paperId}/`),
+      updateExamPaper: async (paperId, payload) => apiClient.put(`/ai/exam-paper/${paperId}/`, payload),
+      downloadExamPaper: async (paperId) => {
+        // Use fetch directly to retrieve binary file
+        const token = readAuthToken();
+        const url = `${API_BASE_URL}/ai/exam-paper/${paperId}/download/`;
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const resp = await fetch(url, { headers });
+        if (!resp.ok) throw new Error('Failed to download exam paper');
+        const blob = await resp.blob();
+        return { blob, filename: resp.headers.get('content-disposition') };
+      },
       modelsStatus: async () => apiClient.get('/ai/models/status/'),
+      testGenerativeModel: async (payload) => apiClient.post('/ai/genai-test/', payload),
+    },
+    chat: {
+      getRooms: async () => apiClient.get('/social/chats/'),
+      createRoom: async (payload) => apiClient.post('/social/chats/', payload),
+      getMessages: async (roomId, params = {}) => {
+        const qs = Object.keys(params).length ? '?' + new URLSearchParams(params).toString() : '';
+        return apiClient.get(`/social/chats/${roomId}/messages/${qs}`);
+      },
+      sendMessage: async (roomId, payload) => apiClient.post(`/social/chats/${roomId}/messages/`, payload),
     },
   };
 };
@@ -545,7 +580,19 @@ const createMockAPI = () => {
       },
       generateExamPaper: async (courseId, payload) => {
         console.log('Mock API: generateExamPaper', courseId, payload);
-        return { questions: ['Q1 (mock)', 'Q2 (mock)'] };
+        return mockApi.generateExamPaper(courseId, payload);
+      },
+      getExamPaper: async (paperId) => {
+        console.log('Mock API: getExamPaper', paperId);
+        return mockApi.getExamPaper(paperId);
+      },
+      updateExamPaper: async (paperId, payload) => {
+        console.log('Mock API: updateExamPaper', paperId, payload);
+        return mockApi.updateExamPaper(paperId, payload);
+      },
+      downloadExamPaper: async (paperId) => {
+        console.log('Mock API: downloadExamPaper', paperId);
+        return mockApi.downloadExamPaper(paperId);
       },
       modelsStatus: async () => ({ knn: false, random_forest: false, nb_model: false, transformers: false }),
     },
