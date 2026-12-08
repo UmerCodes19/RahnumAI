@@ -25,6 +25,12 @@ Traditional LMS platforms act as static file repositories with retrospective gra
 
 > **Repository Scope:** This repository hosts the **React 19 + Vite frontend** (`rahnumai/`), including a built-in mock API (`src/services/mockApi.js`) for standalone demo runs alongside `src/services/api.js` for connecting to a Django REST + scikit-learn backend.
 
+<div align="center">
+  <img src="docs/assets/rahnumai-preview-1.jpg" alt="RahnumAI Preview 1" width="270" />
+  <img src="docs/assets/rahnumai-preview-2.jpg" alt="RahnumAI Preview 2" width="270" />
+  <img src="docs/assets/rahnumai-preview-3.jpg" alt="RahnumAI Preview 3" width="270" />
+</div>
+
 | Aspect | Traditional LMS | RahnumAI |
 | :--- | :--- | :--- |
 | **System Nature** | Static repository of files, PDFs, and grade records | Dynamic, predictive, and adaptive learning portal |
